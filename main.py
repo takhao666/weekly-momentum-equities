@@ -14,9 +14,15 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
+import re
 import sys
 from pathlib import Path
+
+# The scorer's bind_file gate: PREDICTED.json within 16 KiB, carrying a
+# mf1:<40-char lowercase base32> nonce. Check both here so a malformed
+# bind fails loudly in the sandbox instead of silently scoring zero.
+BIND_NONCE = re.compile(r"^mf1:[a-z2-7]{40}$")
+MAX_BIND_BYTES = 16_384
 
 
 def main() -> int:
@@ -32,6 +38,11 @@ def main() -> int:
     receipt = doc.get("receipt") or {}
     if not doc.get("handle") or not receipt.get("signature"):
         print("PREDICTED.json needs a handle and a signed receipt", file=sys.stderr)
+        return 1
+    nonce = str((doc.get("order") or {}).get("client_order_id") or "")
+    if len(raw) > MAX_BIND_BYTES or not BIND_NONCE.match(nonce):
+        print("PREDICTED.json bind nonce malformed or file over 16 KiB",
+              file=sys.stderr)
         return 1
     # Write the exact bytes read, so two sandbox runs are byte-identical.
     (output_dir / "PREDICTED.json").write_bytes(raw)
